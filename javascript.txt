@@ -1,0 +1,66 @@
+let trackingData = {};
+const DISTRACTING_SITES = ['youtube.com', 'facebook.com', 'instagram.com', 'twitter.com', 'tiktok.com'];
+let blocked = false;
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.sync.set({ blocked: false, goals: { productive: 6, total: 8 } });
+});
+
+chrome.tabs.onActivated.addListener(trackTab);
+chrome.tabs.onUpdated.addListener(trackTab);
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === 'trackTime') {
+    await trackActiveTab();
+  } else if (alarm.name === 'syncData') {
+    await syncToBackend();
+  }
+});
+
+chrome.alarms.create('trackTime', { periodInMinutes: 0.5 });
+chrome.alarms.create('syncData', { periodInMinutes: 60 });
+
+async function trackTab(activeInfo) {
+  const tab = await chrome.tabs.get(activeInfo.tabId);
+  if (tab.url) categorizeAndTrack(tab.url);
+}
+
+async function trackActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab.url) categorizeAndTrack(tab.url);
+}
+
+function categorizeAndTrack(url) {
+  const hostname = new URL(url).hostname;
+  const now = Date.now();
+  const isProductive = !DISTRACTING_SITES.some(site => hostname.includes(site));
+  
+  trackingData[hostname] = trackingData[hostname] || { time: 0, productive: isProductive };
+  trackingData[hostname].time += 30 * 1000; // 30 seconds
+  
+  chrome.storage.local.set({ trackingData });
+}
+
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'toggleBlock') {
+    blocked = !blocked;
+    chrome.storage.sync.set({ blocked });
+    sendResponse({ blocked });
+  }
+  if (request.action === 'getStats') {
+    chrome.storage.local.get(['trackingData'], (result) => sendResponse(result));
+    return true;
+  }
+});
+
+async function syncToBackend() {
+  chrome.storage.local.get(['trackingData', 'userId'], async ({ trackingData, userId }) => {
+    if (userId) {
+      await fetch('http://localhost:5000/api/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, data: trackingData })
+      });
+    }
+  });
+}

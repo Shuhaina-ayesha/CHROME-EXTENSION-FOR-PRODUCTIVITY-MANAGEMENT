@@ -1,0 +1,44 @@
+document.addEventListener('DOMContentLoaded', async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  
+  chrome.storage.local.get(['trackingData'], ({ trackingData = {} }) => {
+    const stats = calculateStats(trackingData);
+    updateUI(stats);
+    updateBadge(stats);
+  });
+
+  document.getElementById('toggleBlock').onclick = () => {
+    chrome.runtime.sendMessage({ action: 'toggleBlock' }, (response) => {
+      updateBlockButton(response.blocked);
+    });
+  };
+
+  document.getElementById('viewReport').onclick = () => {
+    chrome.tabs.create({ url: 'http://localhost:5000/report' });
+  };
+});
+
+function calculateStats(data) {
+  let productive = 0, distracting = 0;
+  Object.values(data).forEach(site => {
+    if (site.productive) productive += site.time;
+    else distracting += site.time;
+  });
+  const total = productive + distracting;
+  return { productive, distracting, total };
+}
+
+function updateUI(stats) {
+  const hours = (time) => Math.round(time / 3600000);
+  document.getElementById('productiveTime').textContent = `${hours(stats.productive)}h`;
+  document.getElementById('distractingTime').textContent = `${hours(stats.distracting)}h`;
+  document.getElementById('totalTime').textContent = `${hours(stats.total)}h`;
+  
+  const percentage = stats.total ? (stats.productive / stats.total * 100) : 0;
+  document.getElementById('progressFill').style.width = `${percentage}%`;
+  document.getElementById('progressText').textContent = `${Math.round(percentage)}% Productive`;
+}
+
+function updateBadge(stats) {
+  chrome.action.setBadgeText({ text: `${Math.round(stats.productive / 3600000)}h` });
+}

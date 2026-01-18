@@ -1,0 +1,42 @@
+const express = require('express');
+const mongoose = require('mongoose');
+const cors = require('cors');
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+mongoose.connect('mongodb://localhost:27017/productivity', { useNewUrlParser: true });
+
+const UserSchema = new mongoose.Schema({
+  userId: String,
+  data: Object,
+  reports: [{ date: Date, productive: Number, total: Number }]
+});
+
+const User = mongoose.model('User', UserSchema);
+
+app.post('/api/track', async (req, res) => {
+  const { userId, data } = req.body;
+  const stats = Object.values(data).reduce((acc, site) => ({
+    productive: acc.productive + (site.productive ? site.time : 0),
+    total: acc.total + site.time
+  }), { productive: 0, total: 0 });
+  
+  await User.findOneAndUpdate(
+    { userId },
+    { 
+      userId, 
+      data, 
+      $push: { reports: { date: new Date(), ...stats } } 
+    },
+    { upsert: true }
+  );
+  res.send('Tracked');
+});
+
+app.get('/report', async (req, res) => {
+  res.sendFile(__dirname + '/report.html');
+});
+
+app.listen(5000, () => console.log('Backend on port 5000'));
